@@ -3,6 +3,7 @@ package ssh
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	goflag "flag"
 	"fmt"
 	"io"
@@ -947,12 +948,48 @@ func (sc *sftpContext) get(args ...string) error {
 	return nil
 }
 
+var errUnrecognizedSFTPCommand = errors.New("unrecognized command; try 'cd', 'ls', 'get', 'put', or 'chmod'")
+
+// dispatch runs a single already-split SFTP command.
+func (sc *sftpContext) dispatch(args []string) error {
+	switch args[0] {
+	case "cd":
+		return sc.cd(args...)
+	case "ls":
+		return sc.ls(args...)
+	case "get":
+		return sc.get(args...)
+	case "put":
+		return sc.put(args...)
+	case "chmod":
+		return sc.chmod(args...)
+	default:
+		return errUnrecognizedSFTPCommand
+	}
+}
+
 func runShell(ctx context.Context) error {
 	ftp, err := newSFTPConnection(ctx)
 	if err != nil {
 		return err
 	}
 	defer ftp.Close()
+
+	if cmdline := flag.GetString(ctx, "command"); cmdline != "" {
+		args, err := shlex.Split(strings.TrimSpace(cmdline))
+		if err != nil {
+			return fmt.Errorf("read command: %w", err)
+		}
+		if len(args) == 0 {
+			return nil
+		}
+		sc := &sftpContext{
+			wd:  "/",
+			out: func(format string, a ...any) { fmt.Printf(format+"\n", a...) },
+			ftp: ftp,
+		}
+		return sc.dispatch(args)
+	}
 
 	l, err := readline.NewEx(&readline.Config{
 		Prompt:          "\033[31m»\033[0m ",
@@ -1003,34 +1040,12 @@ func runShell(ctx context.Context) error {
 			continue
 		}
 
-		switch args[0] {
-		case "cd":
-			if err = sc.cd(args...); err != nil {
-				return err
+		if err := sc.dispatch(args); err != nil {
+			if errors.Is(err, errUnrecognizedSFTPCommand) {
+				out("unrecognized command; try 'cd', 'ls', 'get', 'put', or 'chmod'")
+				continue
 			}
-
-		case "ls":
-			if err = sc.ls(args...); err != nil {
-				return err
-			}
-
-		case "get":
-			if err = sc.get(args...); err != nil {
-				return err
-			}
-
-		case "put":
-			if err = sc.put(args...); err != nil {
-				return err
-			}
-
-		case "chmod":
-			if err = sc.chmod(args...); err != nil {
-				return err
-			}
-
-		default:
-			out("unrecognized command; try 'cd', 'ls', 'get', 'put', or 'chmod'")
+			return err
 		}
 	}
 

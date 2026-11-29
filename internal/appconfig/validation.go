@@ -174,6 +174,12 @@ func (c *Config) validateServicesSection() (extraInfo string, err error) {
 			}
 		}
 
+		if service.InternalPort == 0 {
+			extraInfo += "Service must set internal_port; check that the service is defined as [[services]] with an internal_port, " +
+				"and that settings such as [services.concurrency] are not defined on their own\n"
+			err = ErrInvalidApplicationConfig
+		}
+
 		if len(service.Ports) == 0 {
 			// XXX: Warn about services without ports instead of hard failing so users have time to
 			//      fix fly.toml configuration -- 2024-01-15

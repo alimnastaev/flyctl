@@ -158,3 +158,37 @@ func TestCacheDiskValidation(t *testing.T) {
 	_, err = cfg.ToMachineConfig("app", nil)
 	require.NoError(t, err)
 }
+
+func TestValidateRejectsServiceWithoutInternalPortOrProtocol(t *testing.T) {
+	path := t.TempDir() + "/fly.toml"
+	toml := `app = "linux-playground"
+primary_region = "yul"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+
+[services.concurrency]
+  type = "connections"
+  hard_limit = 500
+  soft_limit = 500
+`
+	require.NoError(t, os.WriteFile(path, []byte(toml), 0o600))
+
+	cfg, err := LoadConfig(path)
+	require.NoError(t, err)
+	require.NoError(t, cfg.SetMachinesPlatform())
+
+	var found bool
+	for _, s := range cfg.AllServices() {
+		if s.InternalPort == 0 && s.Protocol == "" {
+			found = true
+		}
+	}
+	require.True(t, found, "expected a service with no internal_port or protocol")
+
+	err, info := cfg.Validate(_getValidationContext(t))
+	if err == nil {
+		t.Errorf("expected validation to reject a service with no internal_port or protocol, got valid config:\n%s", info)
+	}
+}

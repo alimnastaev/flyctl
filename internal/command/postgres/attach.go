@@ -347,14 +347,6 @@ func runAttachCluster(ctx context.Context, leaderIP string, params AttachParams,
 		return fmt.Errorf("database user %q already exists. Please specify a new database user via --database-user", *input.DatabaseUser)
 	}
 
-	fmt.Fprintln(io.Out, "Registering attachment")
-
-	// Create attachment
-	_, err = client.AttachPostgresCluster(ctx, input)
-	if err != nil {
-		return err
-	}
-
 	// Create database if it doesn't already exist
 	if !dbExists {
 		fmt.Fprintln(io.Out, "Creating database")
@@ -398,6 +390,14 @@ func runAttachCluster(ctx context.Context, leaderIP string, params AttachParams,
 	err = appsecrets.Update(ctx, flapsClient, appName, s, nil)
 	if err != nil {
 		return err
+	}
+
+	// Register the attachment last, so a failure in any earlier step can't
+	// leave behind an attachment that has no working database or secret.
+	fmt.Fprintln(io.Out, "Registering attachment")
+
+	if _, err := client.AttachPostgresCluster(ctx, input); err != nil {
+		return fmt.Errorf("the database user and the %s secret were created, but registering the attachment failed: %w", *input.VariableName, err)
 	}
 
 	fmt.Fprintf(io.Out, "\nPostgres cluster %s is now attached to %s\n", input.PostgresClusterAppID, input.AppID)
